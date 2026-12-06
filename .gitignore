@@ -3,6 +3,7 @@ dist
 .env
 .env.*
 *.db
+!backend/pessoas.db
 *.db-journal
 *.db-wal
 *.db-shm

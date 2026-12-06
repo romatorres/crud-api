@@ -1,4 +1,4 @@
-import type { Pessoa, ErroApi } from "../types/pessoas";
+import type { Pessoa, ErroApi } from "../../types/pessoas";
 
 const API = import.meta.env.VITE_API_URL;
 
