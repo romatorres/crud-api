@@ -558,3 +558,344 @@ Ele entra entre o caminho e o router: `app.use('/products', requireLogin, produc
 2. **Variante com token JWT** no header `Authorization`, para comparar com o cookie de sessão.
 3. **Front em React:** função `api()` com `credentials: 'include'`, listagem, formulário de criar e editar, apagar, tela de login e tratamento de 401.
 4. **Melhorias da API:** validar o formato do e-mail, rota para trocar senha, limpar sessões expiradas do banco, e HTTPS com cookie `secure` em produção.
+
+## 17. Papéis (RBAC): admin e usuário comum
+
+Nota: esta seção substitui a ideia de “dono do produto” (item 1 da seção 16). Em vez de checar quem é o dono do registro, a API checa o **papel** de quem pede. Isso se chama RBAC (*role-based access control*).
+
+### 17.1 A regra
+
+| Ação | Sem login | Usuário comum | Admin |
+| --- | --- | --- | --- |
+| Ler products (GET) | 401 | permitido | permitido |
+| Criar, editar, apagar products | 401 | 403 | permitido |
+| Ver o próprio perfil (GET /auth/me) | 401 | permitido | permitido |
+| Ler users (lista e um usuário) | 401 | 403 | permitido |
+| Criar, editar, apagar users e alterar papéis | 401 | 403 | permitido |
+| Cadastrar-se (POST /auth/register) | permitido | permitido | permitido |
+
+**401** significa quem é você? (não autenticado). **403** significa sei quem você é, mas seu papel não permite.
+
+O cadastro é **público**, e quem se cadastra sempre vira `user`. O comum não enxerga a lista de usuários porque, com cadastro público, qualquer pessoa poderia criar uma conta e ver e-mail e telefone de todos.
+
+### 17.2 A coluna role
+
+```sql
+ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'user' CHECK (role IN ('admin', 'user'));
+
+UPDATE users SET role = 'admin' WHERE email = 'seu@email.com';
+```
+
+- `DEFAULT 'user'`: o padrão seguro é o mínimo de acesso (**princípio do menor privilégio**). Quem precisa de mais recebe de forma explícita.
+- `CHECK`: o banco só aceita `admin` ou `user`. Um erro de digitação é recusado em vez de criar um papel fantasma.
+- O `INSERT` do `/auth/register` lista as colunas explicitamente e não inclui `role`, então todo cadastro cai no padrão `user`. **O papel nunca pode vir do corpo da requisição**, senão qualquer pessoa se cadastraria como admin.
+- O **primeiro admin** é definido direto no banco, por SQL.
+
+### 17.3 O papel na sessão
+
+A função `buscarUsuarioDaSessao` passou a trazer o `role`:
+
+```typescript
+export type Usuario = {
+  id: number;
+  nome: string;
+  telefone: string;
+  email: string;
+  role: 'admin' | 'user';
+};
+
+export function buscarUsuarioDaSessao(sid: unknown): Usuario | undefined {
+  if (typeof sid !== 'string') return undefined;
+
+  return db
+    .prepare(
+      `SELECT u.id, u.nome, u.telefone, u.email, u.role
+       FROM sessions s
+       JOIN users u ON u.id = s.user_id
+       WHERE s.id = ? AND s.expires_at > ?`,
+    )
+    .get(sid, Date.now()) as Usuario | undefined;
+}
+```
+
+O login e o `/auth/me` passam a devolver o `role`.
+
+Como o papel é lido do **banco a cada requisição** (pelo JOIN com `users`), promover ou rebaixar alguém vale na hora, sem precisar deslogar. Com **JWT** seria diferente: o papel iria dentro do token e ficaria desatualizado até o token expirar.
+
+### 17.4 O middleware requireRole
+
+```typescript
+import type { Request, Response, NextFunction } from 'express';
+
+export function requireRole(...roles: string[]) {
+  return (_req: Request, res: Response, next: NextFunction) => {
+    const user = res.locals.user;
+
+    // sem usuário ou papel não permitido: nega (na dúvida, bloqueia)
+    if (!user || !roles.includes(user.role)) {
+      res.status(403).json({ erro: 'Você não tem permissão para esta ação' });
+      return;
+    }
+
+    next();
+  };
+}
+```
+
+- É uma **factory**: uma função que devolve o middleware. Por isso se escreve `requireRole('admin')`, com parênteses, e dá para reaproveitar com outros papéis (`requireRole('admin', 'gerente')`).
+- Ele **depende do `requireLogin`**, que preenche `res.locals.user`. A ordem é sempre `requireLogin`, depois `requireRole`, depois a rota.
+- Ele roda antes da validação da rota: quem não tem permissão recebe 403 mesmo mandando um corpo inválido, sem saber nada das regras internas.
+
+### 17.5 Onde foi aplicado
+
+Em `products`, só nas rotas que alteram dados (o GET fica liberado para qualquer logado):
+
+```typescript
+router.post('/', requireRole('admin'), (req, res) => { /* ... */ });
+router.put('/:id', requireRole('admin'), (req, res) => { /* ... */ });
+router.patch('/:id', requireRole('admin'), (req, res) => { /* ... */ });
+router.delete('/:id', requireRole('admin'), (req, res) => { /* ... */ });
+```
+
+O `user_id` do produto deixou de vir do corpo: `const user_id = res.locals.user.id;`. O produto fica registrado em nome do admin logado, e qualquer `user_id` enviado no corpo é ignorado.
+
+Em `users`, **todas** as rotas são do admin, então o middleware entra uma vez só, no `index.ts`:
+
+```typescript
+app.use('/users', requireLogin, requireRole('admin'), usersRouter);
+app.use('/products', requireLogin, productsRouter);
+```
+
+Isso é **seguro por padrão**: qualquer rota nova criada em `users.ts` já nasce protegida.
+
+### 17.6 Regras de segurança adotadas
+
+- O papel nunca vem do corpo de um cadastro.
+- O admin **não apaga a própria conta** (`400`), para o sistema nunca ficar sem admin:
+
+```typescript
+if (id === res.locals.user.id) {
+  res.status(400).json({ erro: 'Você não pode apagar a própria conta' });
+  return;
+}
+```
+
+- O admin **não altera o próprio papel**. Quem rebaixa outra pessoa continua sendo admin, então sempre sobra pelo menos um.
+- A alteração de papel é uma **rota separada**, e não um campo do PATCH comum, para que as rotas de edição de dados nunca consigam mudar o papel por engano ou por um corpo malicioso (**mass assignment**).
+- A regra vive no **backend**. Esconder botões no React é só conforto visual.
+
+### 17.7 Modelos de cadastro
+
+| Modelo | Onde se usa | Como funciona |
+| --- | --- | --- |
+| Cadastro público | Lojas online, redes sociais, SaaS | Qualquer pessoa cria conta e vira usuário comum. Só o admin muda papéis |
+| Cadastro só por admin | Sistemas internos: painel da loja, CRM, ERP | Não há cadastro público. O admin cria as contas |
+| Convite ou aprovação | Meio-termo | O admin convida, ou libera quem pediu acesso |
+
+Os modelos podem conviver no mesmo sistema. Aqui usamos o **público**.
+
+## 18. Rota para alterar papéis
+
+```typescript
+// ALTERAR PAPEL (o router inteiro já exige admin)
+router.patch('/:id/role', (req, res) => {
+  const id = lerId(req.params.id);
+  if (id === null) {
+    res.status(400).json({ erro: 'Id inválido' });
+    return;
+  }
+
+  if (id === res.locals.user.id) {
+    res.status(400).json({ erro: 'Você não pode alterar o seu próprio papel' });
+    return;
+  }
+
+  const role = req.body?.role;
+  if (role !== 'admin' && role !== 'user') {
+    res.status(400).json({ erro: 'role deve ser admin ou user' });
+    return;
+  }
+
+  const resultado = db.prepare('UPDATE users SET role = ? WHERE id = ?').run(role, id);
+
+  if (resultado.changes === 0) {
+    res.status(404).json({ erro: 'Usuário não encontrado' });
+    return;
+  }
+
+  const atualizado = db
+    .prepare('SELECT id, nome, telefone, email, role FROM users WHERE id = ?')
+    .get(id);
+  res.json(atualizado);
+});
+```
+
+- `req.body?.role` evita um crash quando a requisição chega sem corpo.
+- O valor só é aceito se for exatamente `admin` ou `user`. É a mesma regra do `CHECK` do banco, mas a API responde com um `400` claro, em vez de deixar o banco gerar um erro que viraria `500`.
+- A ordem das verificações: id válido, não é você mesmo, papel válido, usuário existe.
+- Nas leituras de `users`, o `SELECT` agora inclui `role`, e **nunca** `senha_hash`.
+
+## 19. Novos erros e lições
+
+| Sintoma | Causa | Solução |
+| --- | --- | --- |
+| TypeScript: o tipo string ou string\[\] não é atribuível ao tipo string | Ao colocar um middleware antes da função da rota, `req.params.id` deixa de ser deduzido como `string` | `lerId(valor: unknown)`, validando `typeof valor === 'string'` por dentro |
+| POST /products dava 400 depois do requireRole | A rota ainda lia `user_id` do corpo | `const user_id = res.locals.user.id` e apagar a validação antiga |
+| ERR\_CONNECTION\_REFUSED | Nada escutava na porta 3001: o servidor caiu (erro de código) ou estava reiniciando | Olhar o terminal do servidor, corrigir o erro e subir de novo |
+| Unexpected end of JSON input | A resposta era `204`, sem corpo, e `r.json()` quebra | Ler com `await r.text()` quando o corpo pode estar vazio |
+| A conta de admin foi apagada num teste | A proteção contra apagar a própria conta ainda não existia | Incluir a proteção e testar ações destrutivas com uma conta descartável |
+| Alterações na API só valem ao reiniciar | O Node lê o código uma vez ao iniciar | Modo watch (seção 20) |
+
+## 20. Modo watch: o servidor reinicia sozinho
+
+O Node carrega o código na memória **uma vez**, quando o servidor inicia. O front (Vite) recarrega sozinho porque o Vite tem isso embutido, mas na API é preciso ligar o **modo watch**, que vigia os arquivos e reinicia a cada salvamento.
+
+```json
+"scripts": {
+  "dev": "tsx watch src/index.ts"
+}
+```
+
+Com `npm run dev`, qualquer arquivo salvo reinicia o servidor.
+
+- Se uma requisição cair exatamente durante o reinício, ela falha com `Failed to fetch`: é só repetir.
+- As sessões ficam no **banco** (tabela `sessions`), então o login continua valendo depois de cada reinício.
+- Mudanças no `package.json` ou em arquivos `.env` normalmente exigem parar e iniciar de novo.
+- A alternativa mais conhecida é o `nodemon`.
+
+## 21. Dicas para testar no Console
+
+- O Console guarda as variáveis `const` entre execuções. Para evitar `Identifier has already been declared`, coloque o teste entre chaves `{ ... }` ou numa função `async` que se executa sozinha: `(async () => { ... })();`. O `return` só é permitido dentro de função.
+- Centralize as opções do `fetch` em uma função (`api(caminho, opcoes)`) que sempre inclui `credentials: 'include'`.
+- Imprima o **status e o corpo**, e não só o status, para ver a mensagem de erro da API.
+- Use `r.text()` quando o corpo pode vir vazio (204).
+- Teste ações destrutivas (apagar, rebaixar) com **dados descartáveis**, nunca com a sua conta principal.
+- Antes de cada teste, preveja o status esperado. Acertar a previsão mostra que o protocolo foi entendido.
+- Quando a API responde 500, a causa aparece no **terminal do servidor**.
+
+## 22. Próximos passos (atualizado)
+
+A API desta fase está completa e testada: CRUD de users e products, cadastro com senha em hash, login com cookie de sessão, middleware `requireLogin`, papéis com `requireRole` e rota para alterar papéis.
+
+1. **Front em React** consumindo a API:
+   - função `api()` com `credentials: 'include'`;
+   - tela de login e uso do `/auth/me` para saber quem está logado e qual é o papel;
+   - listagem de produtos para todos;
+   - formulários de criar, editar e apagar visíveis só para o admin (a API continua sendo quem barra de verdade);
+   - tratamento de 401 (voltar ao login) e de 403 (mensagem de sem permissão).
+2. **Variante com JWT** no header `Authorization`, para comparar com o cookie de sessão.
+3. **Melhorias da API:** validar o formato do e-mail, rota para trocar a própria senha, limpar sessões expiradas do banco, limitar tentativas de login (força bruta), proteção contra CSRF e HTTPS com cookie `secure` em produção.
+
+## 23. JWT: sessão com cookie x token (só documentado, não implementado)
+
+Nota: decidimos apenas **documentar** o JWT por enquanto. A API continua usando sessão com cookie (seções 13 e 14). Esta seção serve para estudo e para uma implementação futura.
+
+### 23.1 O que é
+
+JWT (*JSON Web Token*) é um token que **carrega os dados dentro dele** e é **assinado** pelo servidor com uma chave secreta. Tem três partes separadas por pontos:
+
+```
+cabeçalho.dados.assinatura
+
+dados decodificados: { 'sub': 21, 'role': 'admin', 'exp': 1765400000 }
+```
+
+- **Cabeçalho:** o algoritmo de assinatura (por exemplo, HS256).
+- **Dados (payload):** as *claims*. As mais comuns: `sub` (id do usuário), `role`, `iat` (quando foi criado) e `exp` (quando expira).
+- **Assinatura:** gerada com a chave secreta do servidor sobre o cabeçalho e os dados. Se alguém alterar os dados (por exemplo, trocar `user` por `admin`), a assinatura deixa de bater e o token é recusado.
+
+O token é **assinado, mas não criptografado**: qualquer pessoa consegue ler o conteúdo. Por isso nunca se coloca senha nem dado sensível dentro dele.
+
+### 23.2 Fluxo
+
+```
+1. POST /auth/login → o servidor confere a senha e gera o token assinado
+2. Responde com o token (no corpo da resposta, ou em um cookie httpOnly)
+3. O cliente guarda o token
+4. Em cada requisição envia:  Authorization: Bearer <token>
+5. O servidor confere a assinatura e a expiração, sem consultar o banco
+```
+
+### 23.3 Comparação com a sessão que usamos
+
+|  | Sessão com cookie (a nossa) | JWT |
+| --- | --- | --- |
+| Onde fica o estado | No servidor (tabela sessions) | No próprio token |
+| O que o cliente guarda | Um id aleatório sem significado | Os dados assinados |
+| Como é enviado | Header Cookie, o navegador faz sozinho | Header Authorization, o seu código faz |
+| Cada requisição | Consulta o banco | Só confere a assinatura |
+| Logout | Apaga a sessão, vale na hora | O token continua válido até expirar |
+| Mudou o papel (role) | Vale na próxima requisição | Fica desatualizado até o token expirar |
+| Vários servidores | Precisam compartilhar o banco de sessões | Qualquer servidor com a chave valida |
+| Riscos principais | CSRF (mitigado com sameSite) | XSS, se o token ficar em localStorage |
+
+### 23.4 O ponto fraco: revogar
+
+Como o servidor não guarda nada, ele não consegue invalidar um token antes do vencimento. As soluções comuns:
+
+- **Token de vida curta** (por exemplo, 15 minutos) com um **refresh token** para renovar.
+- **Lista de tokens bloqueados** no servidor, o que traz de volta um pouco de estado.
+- **Versão do token** guardada no usuário: ao trocar a senha ou o papel, a versão sobe e os tokens antigos deixam de valer. Isso exige consultar o banco, o que reduz a vantagem de não ter estado.
+
+### 23.5 Onde guardar o token no front
+
+| Local | Vantagem | Risco |
+| --- | --- | --- |
+| localStorage | Simples e sobrevive ao recarregar | Qualquer script malicioso (XSS) consegue ler |
+| Memória (estado do React) | Não fica gravado em disco | Some ao recarregar a página |
+| Cookie httpOnly | O JavaScript não consegue ler | Volta a necessidade de proteger contra CSRF (sameSite) |
+
+### 23.6 Como seria implementado neste projeto (esboço, não testado)
+
+- Instalar a biblioteca: `npm install jsonwebtoken` e `npm install -D @types/jsonwebtoken`.
+- Guardar a chave em um arquivo `.env` (`JWT_SECRET`): longa, aleatória e **nunca** no Git.
+- No login, gerar o token no lugar de criar a sessão.
+- Trocar o `requireLogin` por uma versão que lê o header `Authorization`.
+- Se o token for enviado por header, o CORS não precisa de `credentials: true`, mas precisa permitir o header `Authorization`.
+- O logout passa a ser só descartar o token no front (a menos que exista lista de bloqueio).
+
+```typescript
+import jwt from 'jsonwebtoken';
+
+// no login
+const token = jwt.sign(
+  { sub: user.id, role: user.role },
+  process.env.JWT_SECRET as string,
+  { expiresIn: '15m' },
+);
+
+// no middleware
+const cabecalho = req.headers.authorization; // 'Bearer <token>'
+const token = cabecalho?.startsWith('Bearer ') ? cabecalho.slice(7) : null;
+
+if (!token) {
+  res.status(401).json({ erro: 'Não autenticado' });
+  return;
+}
+
+try {
+  const dados = jwt.verify(token, process.env.JWT_SECRET as string, {
+    algorithms: ['HS256'],
+  });
+  res.locals.user = dados;
+  next();
+} catch {
+  res.status(401).json({ erro: 'Token inválido ou expirado' });
+}
+```
+
+Ao verificar, **fixe o algoritmo esperado** (`algorithms: ['HS256']`). Assim o servidor não aceita um token que declare outro algoritmo, nem um sem assinatura.
+
+Um efeito importante no nosso sistema: o `role` viria dentro do token, então promover ou rebaixar alguém só valeria quando o token expirasse. Para o papel valer na hora, seria preciso consultar o banco a cada requisição, e aí já se perdeu parte da vantagem do JWT.
+
+### 23.7 Quando escolher cada um
+
+- **Sessão com cookie:** aplicações web em que o front e a API são do mesmo time, como o nosso projeto. O logout e a mudança de papel valem na hora, e o `httpOnly` protege contra roubo por scripts.
+- **JWT:** apps mobile, APIs consumidas por terceiros e sistemas com vários serviços que precisam validar o login sem consultar um banco central.
+
+### 23.8 Mal-entendidos comuns
+
+- JWT **não é mais seguro** que sessão: é uma troca de vantagens e riscos.
+- JWT **não é criptografado**: qualquer pessoa lê os dados.
+- Dá para guardar um JWT dentro de um cookie `httpOnly`. O que diferencia os dois modelos não é o transporte, e sim **quem guarda o estado**.
+- Um token vazado vale até expirar. Por isso o tempo de vida curto é parte do desenho, não um detalhe.
