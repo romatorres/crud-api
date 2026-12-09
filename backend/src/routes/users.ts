@@ -136,11 +136,50 @@ router.patch("/:id", (req, res) => {
   }
 });
 
+// ALTERAR PAPEL (o router inteiro já exige admin)
+router.patch("/:id/role", (req, res) => {
+  const id = lerId(req.params.id);
+  if (id === null) {
+    res.status(400).json({ erro: "Id inválido" });
+    return;
+  }
+
+  if (id === res.locals.user.id) {
+    res.status(400).json({ erro: "Você não pode alterar o seu próprio papel" });
+    return;
+  }
+
+  const role = req.body?.role;
+  if (role !== "admin" && role !== "user") {
+    res.status(400).json({ erro: "role deve ser 'admin' ou 'user'" });
+    return;
+  }
+
+  const resultado = db
+    .prepare("UPDATE users SET role = ? WHERE id = ?")
+    .run(role, id);
+
+  if (resultado.changes === 0) {
+    res.status(404).json({ erro: "Usuário não encontrado" });
+    return;
+  }
+
+  const atualizado = db
+    .prepare("SELECT id, nome, telefone, email, role FROM users WHERE id = ?")
+    .get(id);
+  res.json(atualizado);
+});
+
 // APAGAR
 router.delete("/:id", (req, res) => {
   const id = lerId(req.params.id);
   if (id === null) {
     res.status(400).json({ erro: "Id inválido" });
+    return;
+  }
+
+  if (id === res.locals.user.id) {
+    res.status(400).json({ erro: "Você não pode apagar a própria conta" });
     return;
   }
 
