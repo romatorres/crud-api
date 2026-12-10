@@ -1,9 +1,17 @@
-import { BrowserRouter, Link, Navigate, Outlet, Route, Routes } from "react-router-dom";
+import {
+  BrowserRouter,
+  Link,
+  Navigate,
+  Outlet,
+  Route,
+  Routes,
+} from "react-router-dom";
 import UsersPage from "./pages/users/UsersPage";
 import HomePage from "./pages/HomePage";
 import ProductsPage from "./pages/products/ProductsPage";
 import Login from "./pages/auth/login";
-import { AuthProvider, useAuth } from "./context/AuthContext"
+import { AuthProvider } from "./context/AuthProvider";
+import { useAuth } from "./hooks/useAuth";
 
 // 1. Criamos um Layout para as páginas que TÊM o menu superior
 function MainLayout() {
@@ -19,8 +27,8 @@ function MainLayout() {
             <Link to="/home">Home</Link>
             <Link to="/products">Produtos</Link>
             <Link to="/users">Usuarios</Link>
-            {!loading && (
-              user ? (
+            {!loading &&
+              (user ? (
                 <button
                   onClick={logout}
                   className="text-red-400 font-bold cursor-pointer hover:text-red-500 transition"
@@ -28,10 +36,13 @@ function MainLayout() {
                   Sair
                 </button>
               ) : (
-                <Link to="/login" className="text-pink-500 font-bold cursor-pointer">
+                <Link
+                  to="/login"
+                  className="text-pink-500 font-bold cursor-pointer"
+                >
                   Entrar
-                </Link>)
-            )}
+                </Link>
+              ))}
           </div>
         </nav>
       </section>
