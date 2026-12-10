@@ -12,25 +12,29 @@ import ProductsPage from "./pages/products/ProductsPage";
 import Login from "./pages/auth/login";
 import { AuthProvider } from "./context/AuthProvider";
 import { useAuth } from "./hooks/useAuth";
+import ProtectedRoute from "./component/ProtectedRoute";
 
 // 1. Criamos um Layout para as páginas que TÊM o menu superior
 function MainLayout() {
   const { user, loading, logout } = useAuth();
   return (
     <>
-      <section className="bg-slate-950 text-white">
-        <nav className="flex justify-between items-center container mx-auto pt-8 px-10">
+      <section className="text-white bg-slate-900 w-full">
+        <nav className="flex justify-between items-center container mx-auto py-6 px-10">
           <div>
             <h1 className="text-2xl text-pink-500 font-bold">CADASTRA SYS</h1>
           </div>
-          <div className="flex gap-6">
+          <div className="flex gap-6 items-center">
             <Link to="/home">Home</Link>
-            <Link to="/products">Produtos</Link>
-            <Link to="/users">Usuarios</Link>
+
+            {user && <Link to="/products">Produtos</Link>}
+
+            {user?.role === "admin" && <Link to="/users">Usuarios</Link>}
+
             {!loading &&
               (user ? (
                 <button
-                  onClick={logout}
+                  onClick={() => logout()}
                   className="text-red-400 font-bold cursor-pointer hover:text-red-500 transition"
                 >
                   Sair
@@ -62,8 +66,15 @@ export default function App() {
           <Route element={<MainLayout />}>
             <Route path="/" element={<Navigate to="/home" replace />} />
             <Route path="/home" element={<HomePage />} />
-            <Route path="/products" element={<ProductsPage />} />
-            <Route path="/users" element={<UsersPage />} />
+
+            <Route element={<ProtectedRoute />}>
+              <Route path="/products" element={<ProductsPage />} />
+            </Route>
+
+            <Route element={<ProtectedRoute role="admin" />}>
+              <Route path="/users" element={<UsersPage />} />
+            </Route>
+
           </Route>
 
           {/* 3. Deixamos o /login fora do layout, abrindo em tela cheia */}
