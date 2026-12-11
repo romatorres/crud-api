@@ -1,8 +1,9 @@
 import { useState, type FormEvent } from "react";
-import { useNavigate } from "react-router-dom";
-import Input from "../../component/input";
-import { ChevronLeft } from "lucide-react";
+import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "../../hooks/useAuth";
+import Input from "../../component/input";
+
+import { ChevronLeft } from "lucide-react";
 
 export default function Login() {
   const [email, setEmail] = useState("");
@@ -32,8 +33,11 @@ export default function Login() {
     <section className="flex items-center justify-center min-h-screen bg-slate-950 text-white">
       <div className="flex flex-col gap-10">
         <div className="min-w-md flex flex-col items-center justify-center p-8 bg-slate-800 border border-slate-700 rounded-md">
-          <h2 className="text-2xl mb-4">Login</h2>
+          <h2 className="text-3xl mb-4">Login</h2>
           <div className="w-full">
+            <div className="flex items-end gap-2 mb-4">
+              <p className="text-xl">Faça seu login!</p>
+            </div>
             <form className="space-y-4 w-full" onSubmit={sendLogin}>
               <Input
                 type="email"
@@ -65,6 +69,7 @@ export default function Login() {
                 </button>
               </div>
             </form>
+            <p className="mt-6">Ou <Link className="text-pink-500 underline" to="/register">Registre-se</Link></p>
           </div>
         </div>
         <div

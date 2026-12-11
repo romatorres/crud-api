@@ -1,22 +1,22 @@
 import { useState } from "react";
 import type { FormEvent } from "react";
 import Input from "../../component/input";
-import { createPessoa } from "./services";
-import type { Pessoa } from "../../types/pessoas";
+import { createUser } from "../../services/register";
 import { messageError } from "../../utils/erroMessage";
 
-interface PessoaFormProps {
-  onPessoaCreated: (pessoa: Pessoa) => void;
+interface UserFormProps {
+  onUserCreated: () => void;
   onCancel: () => void;
 }
 
 export default function UsersForm({
-  onPessoaCreated,
+  onUserCreated,
   onCancel,
-}: PessoaFormProps) {
+}: UserFormProps) {
   const [nome, setNome] = useState("");
   const [email, setEmail] = useState("");
   const [telefone, setTelefone] = useState("");
+  const [senha, setSenha] = useState("")
 
   const [sending, setSending] = useState(false);
   const [erroForm, setErroForm] = useState("");
@@ -28,16 +28,18 @@ export default function UsersForm({
     setErroForm("");
 
     try {
-      const newPessoa = await createPessoa({
+      await createUser({
         nome,
         email,
         telefone,
+        senha,
       });
-      onPessoaCreated(newPessoa);
+      onUserCreated();
 
       setNome("");
       setEmail("");
       setTelefone("");
+      setSenha("");
     } catch (erro) {
       setErroForm(messageError(erro));
     } finally {
@@ -69,6 +71,13 @@ export default function UsersForm({
             onChange={(e) => setTelefone(e.target.value)}
             label="Telefone"
             placeholder="(99)98854412"
+          />
+          <Input
+            type="password"
+            value={senha}
+            onChange={(e) => setSenha(e.target.value)}
+            label="Senha"
+            placeholder="******"
           />
 
           {erroForm && <div className="text-red-500">{erroForm}</div>}

@@ -1,6 +1,6 @@
-import { useEffect, useState } from "react";
-import { getPessoas } from "./services";
-import type { Pessoa } from "../../types/pessoas";
+import { useCallback, useEffect, useState } from "react";
+import { getUsers } from "./services";
+import type { Users } from "../../types/users";
 import { messageError } from "../../utils/erroMessage";
 import { Mail, Smartphone } from "lucide-react";
 import UsersForm from "./UsersForm";
@@ -9,36 +9,36 @@ import Modal from "../../component/modal";
 type ModalMode = "create" | "edit" | "delete" | null;
 
 export default function UsersPage() {
-  const [pessoas, setPessoas] = useState<Pessoa[]>([]);
+  const [users, setUsers] = useState<Users[]>([]);
   const [erroList, setErroList] = useState("");
   const [loading, setLoading] = useState(true);
   const [modalMode, setModalMode] = useState<ModalMode>(null);
-  const [pessoaSelected, setPessoaSelected] = useState<Pessoa | null>(null);
+  const [userSelected, setUserSelected] = useState<Users | null>(null);
 
-  const hasPessoas = pessoas.length > 0;
+  const hasUsers = users.length > 0;
 
-  useEffect(() => {
-    async function loadPessoas() {
-      try {
-        const data = await getPessoas();
-
-        setPessoas(data);
-      } catch (e) {
-        setErroList(messageError(e));
-      } finally {
-        setLoading(false);
-      }
+  const loadUsers = useCallback(async () => {
+    try {
+      setUsers(await getUsers());
+      setErroList("");
+    } catch (e) {
+      setErroList(messageError(e));
+    } finally {
+      setLoading(false);
     }
-    loadPessoas();
   }, []);
 
+  useEffect(() => {
+    loadUsers();
+  }, [loadUsers]);
+
   function openRegisterModal() {
-    setPessoaSelected(null);
+    setUserSelected(null);
     setModalMode("create");
   }
 
   function closeModal() {
-    setPessoaSelected(null);
+    setUserSelected(null);
     setModalMode(null);
   }
 
@@ -70,9 +70,9 @@ export default function UsersPage() {
         >
           {(modalMode === "create" || modalMode === "edit") && (
             <UsersForm
-              onPessoaCreated={(newPessoa) => {
-                setPessoas((atual) => [...atual, newPessoa]);
-                setModalMode(null);
+              onUserCreated={() => {
+                loadUsers();
+                closeModal();
               }}
               onCancel={closeModal}
             />
@@ -86,20 +86,26 @@ export default function UsersPage() {
           </div>
         )}
         {erroList && <p className="bg-red-400 text-center py-1">{erroList}</p>}
-        {!loading && !erroList && !hasPessoas && (
+        {!loading && !erroList && !hasUsers && (
           <p className="text-center">Nenhum usuário cadastrado</p>
         )}
 
-        {!erroList && !loading && hasPessoas && (
+        {!erroList && !loading && hasUsers && (
           <div className="border border-slate-800 bg-slate-900 p-6 rounded-xl">
             <h3 className="text-lg mb-6">Usuários cadastrados</h3>
             <ul className="flex flex-col gap-3">
-              {pessoas.map((p) => (
+              {users.map((p) => (
                 <li
                   key={p.id}
                   className="border border-slate-800 p-4 rounded-xl"
                 >
-                  <p className="font-semibold mb-1">{p.nome}</p>
+                  <p className="font-semibold mb-1 flex items-center gap-2">
+                    {p.nome}
+                    <span className={`text-xs px-2 py-0.5 rounded-full ${p.role === "admin" ? "bg-pink-500/20 text-pink-400" : "bg-slate-700 text-slate-300"
+                      }`}>
+                      {p.role === "admin" ? "Admin" : "Usuário"}
+                    </span>
+                  </p>
                   <p className="text-xs text-gray-400 flex gap-2 items-center">
                     <span>
                       <Smartphone size={15} />

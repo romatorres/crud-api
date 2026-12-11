@@ -10,9 +10,11 @@ import UsersPage from "./pages/users/UsersPage";
 import HomePage from "./pages/HomePage";
 import ProductsPage from "./pages/products/ProductsPage";
 import Login from "./pages/auth/login";
+import Register from "./pages/auth/register";
 import { AuthProvider } from "./context/AuthProvider";
 import { useAuth } from "./hooks/useAuth";
 import ProtectedRoute from "./component/ProtectedRoute";
+
 
 // 1. Criamos um Layout para as páginas que TÊM o menu superior
 function MainLayout() {
@@ -79,6 +81,7 @@ export default function App() {
 
           {/* 3. Deixamos o /login fora do layout, abrindo em tela cheia */}
           <Route path="/login" element={<Login />} />
+          <Route path="/register" element={<Register />} />
         </Routes>
       </BrowserRouter>
     </AuthProvider>

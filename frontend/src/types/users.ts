@@ -1,10 +1,8 @@
-export type Pessoa = {
+export type Users = {
   id: number;
   nome: string;
   email: string;
   telefone: string;
-};
-
-export type ErroApi = {
-  erro: string;
+  senha: string;
+  role: "admin" | "user";
 };
