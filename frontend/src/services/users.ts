@@ -1,6 +1,6 @@
-import type { Users } from "../../types/users";
-import type { ErroApi } from "../../types/erro-api";
-import { api } from "../../services/api";
+import type { Users } from "../types/users";
+import type { ErroApi } from "../types/erro-api";
+import { api } from "./api";
 
 // lê a mensagem de erro da API (e não quebra se a resposta vier sem corpo)
 async function lerErro(response: Response): Promise<string> {
