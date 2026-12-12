@@ -4,8 +4,9 @@ import { deleteUser, getUsers } from "../../services/users";
 import { useAuth } from "../../hooks/useAuth";
 import type { Users } from "../../types/users";
 import { messageError } from "../../utils/erroMessage";
-import Modal from "../../component/modal";
 import UsersForm from "./UsersForm";
+import Dropdown from "../../component/dropdown";
+import Modal from "../../component/modal";
 
 type ModalMode = "create" | "delete" | null;
 
@@ -191,26 +192,29 @@ export default function UsersPage() {
                     <p className="font-semibold mb-1 flex items-center gap-2">
                       {u.nome}
                       <span
-                        className={`text-xs px-2 py-0.5 rounded-full ${
-                          u.role === "admin"
-                            ? "bg-pink-500/20 text-pink-400"
-                            : "bg-slate-700 text-slate-300"
-                        }`}
+                        className={`text-xs px-2 py-0.5 rounded-full ${u.role === "admin"
+                          ? "bg-pink-500/20 text-pink-400"
+                          : "bg-slate-700 text-slate-300"
+                          }`}
                       >
                         {u.role === "admin" ? "Admin" : "Usuário"}
                       </span>
                     </p>
+                    <div>
+                      <Dropdown onDelete={() => { openDeleteModal(u) }} onEdit={() => { }} />
+                      {/* <div className="flex gap-3">
+                          {u.id !== me?.id && (
+                            <button
+                              onClick={() => openDeleteModal(u)}
+                              className="cursor-pointer text-red-400 hover:text-red-300"
+                            >
+                              Excluir
+                            </button>
+                          )}
+                        </div> */}
 
-                    <div className="flex gap-3">
-                      {u.id !== me?.id && (
-                        <button
-                          onClick={() => openDeleteModal(u)}
-                          className="cursor-pointer text-red-400 hover:text-red-300"
-                        >
-                          Excluir
-                        </button>
-                      )}
                     </div>
+
                   </div>
 
                   <p className="text-xs text-gray-400 flex gap-2 items-center">
