@@ -2,21 +2,27 @@ import { useState } from "react";
 import type { FormEvent } from "react";
 import Input from "../../component/input";
 import { createUser } from "../../services/register";
+import { editUser } from "../../services/users";
+import type { Users } from "../../types/users";
 import { messageError } from "../../utils/erroMessage";
 
-interface UserFormProps {
-  onUserCreated: () => void;
+interface UsersFormProps {
+  user?: Users | null; // com usuário: modo edição. Sem usuário: modo cadastro
+  onUserCreated: () => void; // avisa a tela que salvou (cadastro ou edição)
   onCancel: () => void;
 }
 
 export default function UsersForm({
+  user,
   onUserCreated,
   onCancel,
-}: UserFormProps) {
-  const [nome, setNome] = useState("");
-  const [email, setEmail] = useState("");
-  const [telefone, setTelefone] = useState("");
-  const [senha, setSenha] = useState("")
+}: UsersFormProps) {
+  const isEdit = !!user;
+
+  const [nome, setNome] = useState(user?.nome ?? "");
+  const [email, setEmail] = useState(user?.email ?? "");
+  const [telefone, setTelefone] = useState(user?.telefone ?? "");
+  const [senha, setSenha] = useState("");
 
   const [sending, setSending] = useState(false);
   const [erroForm, setErroForm] = useState("");
@@ -28,18 +34,13 @@ export default function UsersForm({
     setErroForm("");
 
     try {
-      await createUser({
-        nome,
-        email,
-        telefone,
-        senha,
-      });
-      onUserCreated();
+      if (user) {
+        await editUser(user.id, { nome, telefone, email });
+      } else {
+        await createUser({ nome, email, telefone, senha });
+      }
 
-      setNome("");
-      setEmail("");
-      setTelefone("");
-      setSenha("");
+      onUserCreated();
     } catch (erro) {
       setErroForm(messageError(erro));
     } finally {
@@ -56,7 +57,7 @@ export default function UsersForm({
             value={nome}
             onChange={(e) => setNome(e.target.value)}
             label="Nome"
-            placeholder="Digite seu nome"
+            placeholder="Digite o nome"
           />
           <Input
             type="email"
@@ -72,13 +73,16 @@ export default function UsersForm({
             label="Telefone"
             placeholder="(99)98854412"
           />
-          <Input
-            type="password"
-            value={senha}
-            onChange={(e) => setSenha(e.target.value)}
-            label="Senha"
-            placeholder="******"
-          />
+
+          {!isEdit && (
+            <Input
+              type="password"
+              value={senha}
+              onChange={(e) => setSenha(e.target.value)}
+              label="Senha"
+              placeholder="******"
+            />
+          )}
 
           {erroForm && <div className="text-red-500">{erroForm}</div>}
 
@@ -86,15 +90,15 @@ export default function UsersForm({
             <button
               type="submit"
               disabled={sending}
-              className="w-full bg-pink-500 hover:bg-pink-400 transition py-3 px-8 rounded-lg cursor-pointer"
+              className="w-full bg-pink-500 hover:bg-pink-400 transition py-3 px-8 rounded-lg cursor-pointer disabled:opacity-60"
             >
-              {sending ? "Salvando..." : "Confirmar"}
+              {sending ? "Salvando..." : isEdit ? "Salvar" : "Confirmar"}
             </button>
             <button
               type="button"
               disabled={sending}
               onClick={onCancel}
-              className="w-full bg-slate-900 hover:bg-slate-800 transition py-3 px-8 rounded-lg cursor-pointer"
+              className="w-full bg-slate-900 hover:bg-slate-800 transition py-3 px-8 rounded-lg cursor-pointer disabled:opacity-60"
             >
               Cancelar
             </button>

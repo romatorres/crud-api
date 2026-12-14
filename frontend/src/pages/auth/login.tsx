@@ -2,30 +2,32 @@ import { useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "../../hooks/useAuth";
 import Input from "../../component/input";
+import { messageError } from "../../utils/erroMessage";
 
 import { ChevronLeft } from "lucide-react";
 
 export default function Login() {
   const [email, setEmail] = useState("");
   const [senha, setSenha] = useState("");
+  const [erroLogin, setErroLogin] = useState("");
+  const [entrando, setEntrando] = useState(false);
   const navigate = useNavigate();
   const { login } = useAuth();
 
   async function sendLogin(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    setErroLogin("");
+    setEntrando(true);
 
     try {
-      const ok = await login(email, senha);
-      if (ok) {
-        setEmail("");
-        setSenha("");
-        navigate("/home");
-      } else {
-        // Tratar erro de senha/email incorretos
-        alert("E-mail ou senha inválidos");
-      }
+      await login(email, senha);
+      setEmail("");
+      setSenha("");
+      navigate("/home");
     } catch (error) {
-      console.error("Erro ao conectar com o servidor:", error);
+      setErroLogin(messageError(error));
+    } finally {
+      setEntrando(false);
     }
   }
 
@@ -53,6 +55,11 @@ export default function Login() {
                 label="Senha"
                 placeholder="digite sua senha"
               />
+              {erroLogin && (
+                <div className="text-red-400" role="alert">
+                  {erroLogin}
+                </div>
+              )}
               <div className="flex gap-4 w-full mt-8">
                 <button
                   type="button"
@@ -63,9 +70,10 @@ export default function Login() {
                 </button>
                 <button
                   type="submit"
-                  className="bg-pink-700 w-full px-6 py-3 rounded-md hover:bg-pink-600 transition cursor-pointer"
+                  disabled={entrando}
+                  className="bg-pink-700 w-full px-6 py-3 rounded-md hover:bg-pink-600 transition cursor-pointer disabled:opacity-60"
                 >
-                  Entrar
+                  {entrando ? "Entrando..." : "Entrar"}
                 </button>
               </div>
             </form>

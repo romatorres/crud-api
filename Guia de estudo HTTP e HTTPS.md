@@ -899,3 +899,95 @@ Um efeito importante no nosso sistema: o `role` viria dentro do token, então pr
 - JWT **não é criptografado**: qualquer pessoa lê os dados.
 - Dá para guardar um JWT dentro de um cookie `httpOnly`. O que diferencia os dois modelos não é o transporte, e sim **quem guarda o estado**.
 - Um token vazado vale até expirar. Por isso o tempo de vida curto é parte do desenho, não um detalhe.
+
+## 24. Tratamento profissional de erros no frontend
+
+No projeto, `fetch` foi centralizado em `frontend/src/services/api.ts`. Essa função sempre inclui
+`credentials: "include"` e mantém o mesmo formato de headers para todas as chamadas.
+
+Há duas situações diferentes:
+
+1. **Erro de rede**: o servidor não respondeu, por exemplo `ERR_CONNECTION_REFUSED`. Nesse caso `fetch`
+   lança `TypeError` e o front transforma isso em `ApiError` do tipo `"network"`.
+2. **Resposta HTTP não OK**: o servidor respondeu, mas `response.ok` é `false`. Nesse caso o código
+   lê o JSON quando ele existe e cria um `ApiError` do tipo `"http"` com o `status`.
+
+A API responde neste formato:
+
+```json
+{ "erro": "Mensagem clara do problema" }
+```
+
+O `frontend/src/types/erro-api.ts` representa esse formato e contém o `isErroApi`, que valida o JSON
+antes de usar `corpo.erro`. Isso evita confiar cegamente em dados externos.
+
+```typescript
+export type ErroApi = {
+  erro: string;
+};
+
+export function isErroApi(value: unknown): value is ErroApi {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "erro" in value &&
+    typeof value.erro === "string"
+  );
+}
+```
+
+### Por que não criar um `lerErro` separado em cada serviço
+
+Antes, `users.ts` tinha uma função própria de leitura de erro e `api.ts` tinha outra. Isso fazia
+listas, cadastro e login interpretar respostas iguais de formas diferentes.
+
+Agora os serviços usam a função compartilhada:
+
+```typescript
+if (!response.ok) {
+  throw await lerErro(response);
+}
+```
+
+Consequências práticas:
+
+- a leitura do corpo é feita só em um lugar;
+- respostas sem JSON ou com formato inesperado recebem `Erro HTTP 404`, por exemplo;
+- respostas `204 No Content` continuam não chamando `response.json()`;
+- cada camada sabe sua responsabilidade.
+
+### Fluxo completo
+
+```text
+Componente
+  -> chama serviço
+  -> api() faz fetch
+  -> erro de rede vira ApiError(network)
+  -> resposta não OK vira ApiError(http, status)
+  -> messageError() transforma em texto amigável
+  -> React guarda o texto em estado e mostra na tela
+```
+
+No login, o contexto não usa mais `Promise<boolean>`. Ele lança um `ApiError` em caso de falha e
+atualiza o usuário somente em caso de sucesso:
+
+```typescript
+const resposta = await api("/auth/login", {
+  method: "POST",
+  body: JSON.stringify({ email, senha }),
+});
+
+if (!resposta.ok) {
+  throw await lerErro(resposta);
+}
+```
+
+Isso permite distinguir credenciais inválidas, falha de rede e outros erros HTTP na tela.
+
+### Regras importantes
+
+- `fetch` não considera `404` ou `500` uma falha automaticamente: o código precisa conferir `response.ok`.
+- Não use `alert()` para erros: mantenha a mensagem em estado React e associe ao formulário.
+- Evite tratar qualquer `TypeError` como erro de servidor; `TypeError` pode representar outros bugs.
+- Não mostre a implementação técnica para o usuário; use mensagens claras e acionáveis.
+- APIs podem mudar: o front deve validar o formato retornado em runtime, não apenas declarar um tipo.

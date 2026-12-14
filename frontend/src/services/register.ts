@@ -15,7 +15,7 @@ export async function createUser(user: Omit<Users, "id">): Promise<Users> {
   });
 
   if (!response.ok) {
-    throw new Error(await lerErro(response));
+    throw await lerErro(response);
   }
 
   return response.json();

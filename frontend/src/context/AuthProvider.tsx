@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { api } from "../services/api";
+import { api, lerErro } from "../services/api";
 import { AuthContext, type Usuario } from "./auth-context";
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -20,15 +20,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     carregarSessao();
   }, []);
 
-  async function login(email: string, senha: string): Promise<boolean> {
+  async function login(email: string, senha: string): Promise<void> {
     const resposta = await api("/auth/login", {
       method: "POST",
       body: JSON.stringify({ email, senha }),
     });
-    if (!resposta.ok) return false;
+    if (!resposta.ok) {
+      throw await lerErro(resposta);
+    }
 
     setUser(await resposta.json());
-    return true;
   }
 
   async function logout() {

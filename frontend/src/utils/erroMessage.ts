@@ -1,8 +1,13 @@
-export function messageError(e: unknown): string {
-    if(e instanceof TypeError){
-        return "Não foi possível conectar ao servidor. Verifique sua conexão ou tente mais tarde.";
-  }if(e instanceof Error){
-    return e.message
+import { ApiError } from "../types/erro-api";
+
+export function messageError(error: unknown): string {
+  if (error instanceof ApiError) {
+    return error.message;
   }
+
+  if (error instanceof Error) {
+    return error.message || "Erro inesperado. Tente novamente.";
+  }
+
   return "Erro inesperado. Tente novamente.";
-    }
+}

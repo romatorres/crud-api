@@ -1,28 +1,27 @@
 import { useEffect, useState } from "react";
 import { Mail, Smartphone } from "lucide-react";
 import { deleteUser, getUsers } from "../../services/users";
-import { useAuth } from "../../hooks/useAuth";
 import type { Users } from "../../types/users";
 import { messageError } from "../../utils/erroMessage";
 import UsersForm from "./UsersForm";
 import Dropdown from "../../component/dropdown";
 import Modal from "../../component/modal";
 
-type ModalMode = "create" | "delete" | null;
+type ModalMode = "create" | "edit" | "delete" | null;
 
 const MODAL_TITLES = {
   create: "Novo usuário",
+  edit: "Editar usuário",
   delete: "Excluir usuário",
 } as const;
 
 const MODAL_MESSAGES = {
   create: "Cadastre um novo usuário.",
+  edit: "Altere os dados do usuário.",
   delete: "Esta ação não pode ser desfeita.",
 } as const;
 
 export default function UsersPage() {
-  const { user: me } = useAuth();
-
   // lista
   const [users, setUsers] = useState<Users[]>([]);
   const [loading, setLoading] = useState(true);
@@ -72,6 +71,12 @@ export default function UsersPage() {
     setModalMode("create");
   }
 
+  function openEditModal(user: Users) {
+    setUserSelected(user);
+    setErroModal("");
+    setModalMode("edit");
+  }
+
   function openDeleteModal(user: Users) {
     setUserSelected(user);
     setErroModal("");
@@ -84,7 +89,7 @@ export default function UsersPage() {
     setErroModal("");
   }
 
-  function handleUserCreated() {
+  function handleUserSaved() {
     reloadUsers();
     closeModal();
   }
@@ -127,9 +132,11 @@ export default function UsersPage() {
           message={modalMode ? MODAL_MESSAGES[modalMode] : ""}
           showIcon={false}
         >
-          {modalMode === "create" && (
+          {(modalMode === "create" || modalMode === "edit") && (
             <UsersForm
-              onUserCreated={handleUserCreated}
+              key={userSelected?.id ?? "new"}
+              user={userSelected}
+              onUserCreated={handleUserSaved}
               onCancel={closeModal}
             />
           )}
@@ -201,18 +208,7 @@ export default function UsersPage() {
                       </span>
                     </p>
                     <div>
-                      <Dropdown onDelete={() => { openDeleteModal(u) }} onEdit={() => { }} />
-                      {/* <div className="flex gap-3">
-                          {u.id !== me?.id && (
-                            <button
-                              onClick={() => openDeleteModal(u)}
-                              className="cursor-pointer text-red-400 hover:text-red-300"
-                            >
-                              Excluir
-                            </button>
-                          )}
-                        </div> */}
-
+                      <Dropdown onDelete={() => { openDeleteModal(u) }} onEdit={() => { openEditModal(u) }} />
                     </div>
 
                   </div>
